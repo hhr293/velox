@@ -133,6 +133,17 @@ class ProbeState {
     hits_ = simd::toBitMask(tagsInTable_ == wantedTags_);
     if (hits_) {
       loadNextHit<op>(table, firstKey);
+    } else if (op == Operation::kInsert) {
+      // No tag matches in this bucket, so the row is likely a new entry that
+      // goes to the first empty slot. Bucket::setPointer() reads and writes 8
+      // bytes at the slot, which reach the bucket's second cache line for
+      // slots 7..15. Prefetch that line when slots 0..6 are taken.
+      const uint16_t empty = simd::toBitMask(
+          tagsInTable_ == BaseHashTable::TagVector::broadcast(kEmptyTag));
+      if ((empty & 0x7f) == 0) {
+        __builtin_prefetch(
+            reinterpret_cast<uint8_t*>(table.table_) + bucketOffset_ + 64);
+      }
     }
   }
 
